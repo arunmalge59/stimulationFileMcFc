@@ -1,0 +1,92 @@
+'use strict';
+/** Selection Qty / PCD (Unit + Style) and Sel GAP (port of tests/test_selection.py) */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const ExcelJS = require('exceljs');
+const { db, fresh } = require('./helpers');
+const { Model } = require('../src/engine');
+const { buildWorkbook } = require('../src/generator');
+
+test.after(() => db.closePool());
+
+async function setup(c) {
+  await fresh();
+  await c.run("INSERT INTO uploads(id,kind,format,filename,detail) VALUES(1,'plan','x','p','{\"first_week\":\"2026-11-23\",\"n_weeks\":4}')");
+  await c.run("INSERT INTO uploads(id,kind,format,filename,detail) VALUES(2,'po','x','po','{}')");
+  await c.run("INSERT INTO uploads(id,kind,format,filename,detail) VALUES(3,'selection','x','sel','{}')");
+  await c.run("INSERT INTO uploads(id,kind,format,filename,detail) VALUES(4,'forecast','Forecast','f','{\"fc_week\":47,\"first_monday\":\"2026-11-16\"}')");
+}
+const block = (c, style, group, seq = 0) => c.run("INSERT INTO plan_blocks(style,seq,group_name,style_label,plan_row_ids) VALUES(?,?,?,?,'[]')", [style, seq, group, style]);
+const sel = (c, unit, style, qty, pcd = null) => c.run('INSERT INTO selection(upload_id,unit,style,qty,pcd) VALUES(3,?,?,?,?)', [unit, style, qty, pcd]);
+
+test('duplicates are summed, units stay separate', () => db.connect(async (c) => {
+  await setup(c);
+  await block(c, '116954', 'UNIT-37'); await block(c, '308169', 'UNIT-25', 1);
+  await sel(c, '37', '116954', 100, '2026-10-15'); await sel(c, '37', '116954', 38, '2026-10-15');
+  await sel(c, '49', '116954', 1000, '2026-10-15');
+  await sel(c, '25', '308169', 5, '2026-12-01');
+  const m = await Model.create(c);
+  const b = Object.fromEntries(m.blocks.map((x) => [x.style, x]));
+  assert.deepEqual(m.selection_of(b['116954']), [138, '2026-10-15']); // unit 37 only, rows summed, unit 49 NOT added
+  assert.deepEqual(m.selection_of(b['308169']), [5, '2026-12-01']);
+  assert.deepEqual(m.selection_report().two_units[0].units, { 37: 138, 49: 1000 });
+}));
+
+test('unit mismatch and missing styles', () => db.connect(async (c) => {
+  await setup(c);
+  await block(c, '348014', 'UNIT-25'); await block(c, '311957', 'UNIT-25', 1);
+  await sel(c, '37', '348014', 19212, '2026-10-01'); await sel(c, '25', '999999', 1);
+  const m = await Model.create(c);
+  assert.deepEqual(m.selection_of(m.blocks[0]), [null, null]);
+  const rep = m.selection_report();
+  assert.equal(rep.unit_mismatch[0].style, '348014');
+  assert.equal(rep.unit_mismatch[0].plan_unit, '25');
+  assert.deepEqual(rep.no_match.map((x) => x.style), ['311957']);
+  assert.deepEqual(rep.not_in_plan.map((x) => x.style), ['999999']);
+}));
+
+test('PCD conflict leaves PCD blank', () => db.connect(async (c) => {
+  await setup(c);
+  await block(c, '100997', 'UNIT-43 P1');
+  await sel(c, '43', '100997', 10, '2026-10-01'); await sel(c, '43', '100997', 5, '2026-10-09');
+  const m = await Model.create(c);
+  assert.deepEqual(m.selection_of(m.blocks[0]), [15, null]);
+  assert.deepEqual(m.selection_report().pcd_conflict[0].dates, ['2026-10-01', '2026-10-09']);
+}));
+
+test('Sel GAP value; blank Selection Qty counts as 0', () => db.connect(async (c) => {
+  await setup(c);
+  await block(c, '111111', 'UNIT-25'); await block(c, '222222', 'UNIT-25', 1);
+  for (const st of ['111111', '222222']) {
+    await c.run("INSERT INTO po_lines(upload_id,style,ehd,monday,qty) VALUES(2,?,'2026-11-25','2026-11-23',100)", [st]);
+    await c.run("INSERT INTO fc_weekly(upload_id,style,monday,qty) VALUES(4,?,'2026-11-30',40)", [st]);
+  }
+  await sel(c, '25', '111111', 500);
+  const m = await Model.create(c);
+  const d = Object.fromEntries(m.blocks.map((x) => [x.style, m.compute(x)]));
+  assert.equal(d['111111'].sel_gap, 140 - 500);
+  assert.equal(d['222222'].sel_gap, 140); // blank Selection Qty counts as 0: total PO + FC
+}));
+
+test('workbook cells and blanks', () => db.connect(async (c) => {
+  await setup(c);
+  await block(c, '111111', 'UNIT-25');
+  await c.run("INSERT INTO po_lines(upload_id,style,ehd,monday,qty) VALUES(2,'111111','2026-11-25','2026-11-23',100)");
+  await c.run("INSERT INTO fc_weekly(upload_id,style,monday,qty) VALUES(4,'111111','2026-11-30',40)");
+  await c.run("INSERT INTO fc_weekly(upload_id,style,monday,qty) VALUES(4,'111111','2026-11-16',999)"); // before first column: not used
+  await sel(c, '25', '111111', 500, '2026-12-25');
+  const { buffer } = await buildWorkbook(c);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer);
+  const ws = wb.worksheets[0];
+  const v = (r, col) => { const x = ws.getCell(r, col).value; return x === undefined ? null : x; };
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((k) => v(2 + k, 6)), ['Total Plan', 'Cumulative', 'PO received', 'FC WK  47', 'G.TTL', 'Difference']);
+  assert.equal(v(3, 7), 500);
+  assert.equal(v(3, 8).toISOString().slice(0, 10), '2026-12-25');
+  const f = v(3, 9).formula;
+  assert.ok(f.startsWith('SUM(L4:') && f.includes('-G3'), f);
+  assert.equal(v(4, 14), 100); // PO 23-Nov
+  assert.equal(v(5, 15), 40); // FC 30-Nov
+  for (let k = 0; k < 6; k++) for (const col of [10, 11, 12, 13]) assert.equal(v(2 + k, col), null); // Stock, Production, Oct, Nov blank
+  for (const k of [0, 4, 5]) for (let col = 7; col < 60; col++) assert.equal(v(2 + k, col), null); // Total Plan, G.TTL, Difference empty
+}));

@@ -1,0 +1,26 @@
+{
+  "name": "stimulation-backend",
+  "version": "1.0.0",
+  "description": "Stimulation File Builder - Node.js (Express) backend, MySQL database stimulationMcFc",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test --test-concurrency=1 \"tests/*.test.js\""
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "mysql2": "^3.26.1",
+    "sax": "^1.6.1",
+    "yauzl": "^3.4.0"
+  }
+}
