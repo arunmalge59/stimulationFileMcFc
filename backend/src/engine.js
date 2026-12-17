@@ -29,7 +29,6 @@ class Model {
     if (preMode) m.s.pre_mode = preMode;
     m.n = pyInt(m.s.n_weeks);
     m.lag = pyInt(m.s.lag_weeks);
-    m.fc_extra = pyInt(m.s.fc_extra_weeks);
     m.n_over = pyInt(m.s.overflow_months);
     m.fc_week = null;
     m.plan_n = null;
@@ -37,10 +36,10 @@ class Model {
     if (m.plan_n) m.n = m.plan_n; // weekly columns = weeks of the line plan
     m.weeks = Array.from({ length: m.n }, (_, i) => addDays(m.w0, 7 * i));
     m.last = m.weeks[m.weeks.length - 1];
-    m.fc_extra_weeks = Array.from({ length: m.fc_extra }, (_, i) => addDays(m.last, 7 * (i + 1)));
     m.over_months = Array.from({ length: m.n_over }, (_, i) => addMonths(addDays(m.last, 7), i));
     m.month_start = m.w0.slice(0, 8) + '01';
     await m._load();
+    m._configureFcExtra();
     return m;
   }
 
@@ -67,7 +66,10 @@ class Model {
   async _load() {
     const c = this.db;
     let r = await c.one("SELECT detail FROM uploads WHERE kind='forecast' ORDER BY id DESC LIMIT 1");
-    if (r) this.fc_week = JSON.parse(r.detail).fc_week;
+    if (r) {
+      this.forecast_detail = JSON.parse(r.detail);
+      this.fc_week = this.forecast_detail.fc_week;
+    }
     const kinds = this.s.include_oe ? ['po', 'oe'] : ['po'];
     this.po = {};     // style -> {monday: qty}  (all units together; used for coverage only)
     this.po_u = {};   // style -> unit -> {monday: qty}
@@ -127,6 +129,22 @@ class Model {
     const lab = await c.one("SELECT setting_value FROM settings WHERE setting_key='labels'");
     this.labels = lab ? JSON.parse(lab.setting_value) : null;
     this._buildPreMonths();
+  }
+
+  _configureFcExtra() {
+    const raw = this.s.fc_extra_weeks;
+    const rawText = raw === null || raw === undefined ? '' : String(raw).trim();
+    const auto = rawText === '' || rawText === '0' || rawText.toLowerCase() === 'auto';
+    if (!auto) {
+      this.fc_extra = pyInt(raw);
+    } else {
+      const weeks = this.forecast_detail && this.forecast_detail.weeks;
+      const parts = typeof weeks === 'string' ? weeks.split('..') : [];
+      const lastFc = parts.length > 1 ? parts[parts.length - 1].trim() : '';
+      const diff = lastFc ? (Date.parse(lastFc) - Date.parse(this.last)) / 86400000 : 0;
+      this.fc_extra = lastFc && diff > 0 ? Math.round(diff / 7) : 0;
+    }
+    this.fc_extra_weeks = Array.from({ length: this.fc_extra }, (_, i) => addDays(this.last, 7 * (i + 1)));
   }
 
   /** Selection Qty / PCD per (unit, style): quantities of the same unit + style are summed, different units never. */

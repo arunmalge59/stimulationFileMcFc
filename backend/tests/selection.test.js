@@ -68,6 +68,64 @@ test('Sel GAP value; blank Selection Qty counts as 0', () => db.connect(async (c
   assert.equal(d['222222'].sel_gap, 140); // blank Selection Qty counts as 0: total PO + FC
 }));
 
+test('dynamic FC columns include the last forecast week in totals and Sel GAP', () => db.connect(async (c) => {
+  await setup(c);
+  await block(c, '111111', 'UNIT-25');
+  await c.run("UPDATE uploads SET detail=? WHERE id=4", [
+    '{"fc_week":47,"first_monday":"2026-11-16","weeks":"2026-11-16 .. 2027-01-04"}',
+  ]);
+  await c.run("INSERT INTO fc_weekly(upload_id,style,monday,qty) VALUES(4,'111111','2027-01-04',77)");
+  await sel(c, '25', '111111', 10);
+  const m = await Model.create(c);
+  assert.equal(m.fc_extra, 3);
+  assert.equal(m.fc_extra_weeks[2], '2027-01-04');
+  const d = m.compute(m.blocks[0]);
+  assert.equal(d.fc_extra[2], 77);
+  assert.equal(d.total_po_fc, 77);
+  assert.equal(d.sel_gap, 67);
+
+  const { buffer } = await buildWorkbook(c);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer);
+  const ws = wb.worksheets[0];
+  const lastCol = m.first_col + m.n - 1 + m.fc_extra;
+  const lastLetter = ws.getColumn(lastCol).letter;
+  assert.equal(ws.getCell(5, lastCol).value, 77);
+  assert.equal(ws.getCell(3, 9).value.formula, `SUM(L4:${lastLetter}4)+SUM(L5:${lastLetter}5)-G3`);
+  assert.equal(ws.getCell(1, lastCol).fill.type, 'pattern');
+  assert.ok(ws.getCell(1, lastCol).border.bottom);
+}));
+
+test('dynamic FC count handles long, short, exact, auto and manual values', () => db.connect(async (c) => {
+  await setup(c);
+  await block(c, '111111', 'UNIT-25');
+  assert.equal(db.DEFAULT_SETTINGS.fc_extra_weeks, 0);
+
+  const setWeeks = async (weeks) => {
+    await c.run("UPDATE uploads SET detail=? WHERE id=4", [
+      JSON.stringify({ fc_week: 47, first_monday: '2026-11-16', weeks }),
+    ]);
+  };
+  const extra = async () => (await Model.create(c)).fc_extra;
+
+  await setWeeks('2026-11-16 .. 2027-02-22');
+  assert.equal(await extra(), 10); // longer than the old fixed 7
+  await setWeeks('2026-11-16 .. 2026-12-21');
+  assert.equal(await extra(), 1); // short forecast
+  await setWeeks('2026-11-16 .. 2026-12-14');
+  assert.equal(await extra(), 0); // exact last plan week
+
+  await setWeeks('2026-11-16 .. 2027-02-22');
+  for (const value of ['', 0, 'auto']) {
+    await db.setSetting(c, 'fc_extra_weeks', value);
+    assert.equal(await extra(), 10);
+  }
+  await db.setSetting(c, 'fc_extra_weeks', 2);
+  assert.equal(await extra(), 2);
+  await db.setSetting(c, 'fc_extra_weeks', 7);
+  assert.equal(await extra(), 10); // legacy saved 7 is reset to auto
+}));
+
 test('workbook cells and blanks', () => db.connect(async (c) => {
   await setup(c);
   await block(c, '111111', 'UNIT-25');

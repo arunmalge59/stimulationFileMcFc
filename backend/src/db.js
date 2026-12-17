@@ -27,7 +27,7 @@ const WORK_TABLES = ['po_lines', 'po_conflicts', 'fc_weekly', 'plan_qty', 'plan_
 const DEFAULT_SETTINGS = {
   lag_weeks: 2,          // Difference row = cumulative plan from N weeks earlier - G.TTL
   n_weeks: 43,           // weekly columns (16-Nov-2026 .. 6-Sep-2027 in the Week-45 file)
-  fc_extra_weeks: 7,     // extra weekly FC columns after the last weekly column
+  fc_extra_weeks: 0,     // 0/empty/auto = derive extra weekly FC columns from the forecast upload
   overflow_months: 4,    // PO month buckets after the last weekly column
   include_oe: 1,
   start_offset_weeks: 2, // first column = first forecast week + 2 weeks (wk45 -> wk47)
@@ -133,11 +133,19 @@ async function initDatabase() {
 async function getSettings(db) {
   const s = { ...DEFAULT_SETTINGS };
   for (const r of await db.all('SELECT setting_key, setting_value FROM settings')) {
+    let value;
     try {
-      s[r.setting_key] = JSON.parse(r.setting_value);
+      value = JSON.parse(r.setting_value);
     } catch (e) {
-      s[r.setting_key] = r.setting_value;
+      value = r.setting_value;
     }
+    if (r.setting_key === 'fc_extra_weeks' && value === 7) {
+      value = 0;
+      await db.run(
+        "UPDATE settings SET setting_value='0' WHERE setting_key='fc_extra_weeks'",
+      );
+    }
+    s[r.setting_key] = value;
   }
   return s;
 }

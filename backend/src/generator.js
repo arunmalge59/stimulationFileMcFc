@@ -58,19 +58,20 @@ async function buildWorkbook(db, includeOe = null, preMode = null) {
   const last = FIRST + n - 1;                      // last weekly column
   const overCols = Array.from({ length: m.n_over }, (_, i) => last + 1 + i);
   const fcxCols = Array.from({ length: m.fc_extra }, (_, i) => last + 1 + i);
-  const end = fcxCols[fcxCols.length - 1];
+  const end = fcxCols.length ? fcxCols[fcxCols.length - 1] : last;
+  const sheetEnd = Math.max(end, ...overCols);
   const cell = (r, c) => ws.getCell(r, c);
 
   // ---- header row
   const heads = {};
   HEAD.forEach((h, i) => { heads[i + 1] = h; });
   m.pre_months.forEach((ym, i) => { heads[PRE + i] = monthYearLabel(ym); });
-  for (let c = 1; c <= end; c++) {
+  for (let c = 1; c <= sheetEnd; c++) {
     const ce = cell(1, c);
     if (c in heads) ce.value = heads[c];
     else if (c >= FIRST && c <= last) { ce.value = utcDate(m.weeks[c - FIRST]); ce.numFmt = 'mm-dd-yy'; }
     else if (c === last + 1) ce.value = '13th nxt';
-    if (c <= last + 1) {
+    if (c <= sheetEnd) {
       ce.fill = solid(HEAD_FILL);
       ce.font = { name: 'Calibri', size: ([1, 2, 4, 6].includes(c) || c >= FIRST) ? 9 : 10, bold: true };
       ce.alignment = CENTER;
@@ -85,7 +86,7 @@ async function buildWorkbook(db, includeOe = null, preMode = null) {
   for (const pr of m.plan_rows) {
     const tot = !!pr.is_total;
     const vals = { 1: pr.group_name, 2: pr.row_name, 4: num(pr.order_desc), 6: pr.customer };
-    for (let c = 1; c <= end; c++) {
+    for (let c = 1; c <= sheetEnd; c++) {
       const ce = cell(r, c);
       const v = vals[c];
       if (v !== undefined && v !== null) ce.value = v;
@@ -109,7 +110,7 @@ async function buildWorkbook(db, includeOe = null, preMode = null) {
     labels.forEach((lab, k) => {
       const rr = r + k;
       const vals = { 1: b.group_name, 3: b.merchant, 4: num(b.style), 5: num(b.style), 6: lab };
-      for (let c = 1; c <= end; c++) {
+      for (let c = 1; c <= sheetEnd; c++) {
         const ce = cell(rr, c);
         const v = vals[c];
         if (v !== undefined && v !== null) ce.value = v;
@@ -141,10 +142,10 @@ async function buildWorkbook(db, includeOe = null, preMode = null) {
     cell(cum, 9).numFmt = '#,##0;[Red]-#,##0';
     r += 6;
   }
-  for (let c = 1; c <= end; c++) {
+  for (let c = 1; c <= sheetEnd; c++) {
     ws.getColumn(c).width = (c < PRE || c >= FIRST) ? (WIDTH[colLetter(c)] || 13.0) : 9.0001; // 9.0001: ExcelJS drops a width of exactly 9 (its default)
   }
-  ws.autoFilter = `A1:${colLetter(end)}${r - 1}`;
+  ws.autoFilter = `A1:${colLetter(sheetEnd)}${r - 1}`;
   const buffer = await wb.xlsx.writeBuffer();
   return {
     buffer,
