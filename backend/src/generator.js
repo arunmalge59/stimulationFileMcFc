@@ -10,7 +10,7 @@
  */
 const ExcelJS = require('exceljs');
 const { Model } = require('./engine');
-const { parseIso } = require('./util');
+const { parseIso, MONTHS } = require('./util');
 
 class UserError extends Error {}
 
@@ -38,6 +38,14 @@ function colLetter(n) {
 
 const utcDate = (iso) => { const { y, m, d } = parseIso(iso); return new Date(Date.UTC(y, m - 1, d)); };
 const num = (v) => (typeof v === 'string' && /^\d+$/.test(v) ? parseInt(v, 10) : v);
+const monthYearLabel = (ym) => {
+  const [year, month] = ym.split('-');
+  return `${MONTHS[Number(month) - 1]}-${year.slice(-2)}`;
+};
+const overMonthYearLabel = (label) => {
+  const match = /^([A-Za-z]{3})\((\d{4})\)$/.exec(label);
+  return match ? `${match[1]}-${match[2].slice(-2)}` : label;
+};
 
 /** Returns {buffer, info}. */
 async function buildWorkbook(db, includeOe = null, preMode = null) {
@@ -56,7 +64,7 @@ async function buildWorkbook(db, includeOe = null, preMode = null) {
   // ---- header row
   const heads = {};
   HEAD.forEach((h, i) => { heads[i + 1] = h; });
-  m.header_labels().forEach((lab, i) => { heads[PRE + i] = lab; });
+  m.pre_months.forEach((ym, i) => { heads[PRE + i] = monthYearLabel(ym); });
   for (let c = 1; c <= end; c++) {
     const ce = cell(1, c);
     if (c in heads) ce.value = heads[c];
@@ -122,7 +130,7 @@ async function buildWorkbook(db, includeOe = null, preMode = null) {
       cell(fc, FIRST + i).value = d.fc[i];
     }
     overCols.forEach((col, k) => { // PO after the last weekly column, one column per month
-      if (d.over_labels[k]) cell(cum, col).value = d.over_labels[k];
+      if (d.over_labels[k]) cell(cum, col).value = overMonthYearLabel(d.over_labels[k]);
       cell(po, col).value = d.over[k];
     });
     fcxCols.forEach((col, k) => { cell(fc, col).value = d.fc_extra[k]; }); // extra forecast weeks after the last weekly column

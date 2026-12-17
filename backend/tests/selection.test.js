@@ -90,3 +90,30 @@ test('workbook cells and blanks', () => db.connect(async (c) => {
   for (let k = 0; k < 6; k++) for (const col of [10, 11, 12, 13]) assert.equal(v(2 + k, col), null); // Stock, Production, Oct, Nov blank
   for (const k of [0, 4, 5]) for (let col = 7; col < 60; col++) assert.equal(v(2 + k, col), null); // Total Plan, G.TTL, Difference empty
 }));
+
+test('workbook monthly PO labels include month and year', () => db.connect(async (c) => {
+  await setup(c);
+  await block(c, '111111', 'UNIT-25');
+  const rows = [
+    ['2026-04-15', '2026-04-13', 10],
+    ['2026-09-15', '2026-09-14', 20],
+    ['2026-10-15', '2026-10-12', 30],
+    ['2026-11-25', '2026-11-23', 70],
+    ['2026-12-23', '2026-12-21', 40],
+    ['2027-01-06', '2027-01-04', 50],
+    ['2027-02-03', '2027-02-01', 60],
+  ];
+  for (const [ehd, monday, qty] of rows) {
+    await c.run("INSERT INTO po_lines(upload_id,style,ehd,monday,qty) VALUES(2,'111111',?,?,?)", [ehd, monday, qty]);
+  }
+  const { buffer } = await buildWorkbook(c, null, 'mc');
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer);
+  const ws = wb.worksheets[0];
+  const v = (r, col) => ws.getCell(r, col).value;
+
+  assert.deepEqual([12, 13, 14].map((col) => v(1, col)), ['Apr-26', 'Sep-26', 'Oct-26']);
+  assert.equal(v(1, 15).toISOString().slice(0, 10), '2026-11-23'); // weekly header unchanged
+  assert.deepEqual([19, 20, 21].map((col) => v(3, col)), ['Dec-26', 'Jan-27', 'Feb-27']);
+  assert.deepEqual([12, 13, 14, 15, 19, 20, 21].map((col) => v(4, col)), [10, 20, 30, 70, 40, 50, 60]);
+}));
