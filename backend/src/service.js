@@ -138,8 +138,8 @@ async function storeLineplan(db, parsed, filename) {
 async function storeSelection(db, parsed, filename) {
   await db.run("DELETE FROM uploads WHERE kind='selection'"); // one selection file at a time (cascade)
   const uid = await newUpload(db, 'selection', parsed.format, filename, parsed.rows.length, parsed.detail);
-  await db.bulk('INSERT INTO selection(upload_id, unit, style, qty, pcd, src_row) VALUES ?',
-    parsed.rows.map((r) => [uid, r.unit, r.style, r.qty, r.pcd, r.row]));
+  await db.bulk('INSERT INTO selection(upload_id, unit, style, qty, pcd, stock, src_row) VALUES ?',
+    parsed.rows.map((r) => [uid, r.unit, r.style, r.qty, r.pcd, r.stock, r.row]));
   return { upload_id: uid, kind: 'selection', format: parsed.format, rows: parsed.rows.length, styles: parsed.detail.keys, detail: parsed.detail };
 }
 

@@ -129,6 +129,7 @@ CREATE TABLE IF NOT EXISTS selection (
   style     VARCHAR(20) NOT NULL,
   qty       DOUBLE      NULL,
   pcd       DATE        NULL,
+  stock     DOUBLE      NULL,
   src_row   INT         NULL,
   PRIMARY KEY (id),
   KEY ix_sel (unit, style),

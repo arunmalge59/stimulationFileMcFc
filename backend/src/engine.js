@@ -149,13 +149,18 @@ class Model {
 
   /** Selection Qty / PCD per (unit, style): quantities of the same unit + style are summed, different units never. */
   async _loadSelection() {
-    this.sel = new Map(); // key -> {unit, style, qty, has_qty, pcds:Set, n}
-    for (const x of await this.db.all('SELECT unit, style, qty, pcd FROM selection ORDER BY src_row, id')) {
+    this.sel = new Map(); // key -> {unit, style, qty, has_qty, stock, has_stock, pcds:Set, n}
+    for (const x of await this.db.all('SELECT unit, style, qty, pcd, stock FROM selection ORDER BY src_row, id')) {
       const k = ck(x.unit, x.style);
       let a = this.sel.get(k);
-      if (!a) { a = { unit: x.unit, style: x.style, qty: 0.0, has_qty: false, pcds: new Set(), n: 0 }; this.sel.set(k, a); }
+      if (!a) {
+        a = { unit: x.unit, style: x.style, qty: 0.0, has_qty: false, stock: 0.0, has_stock: false,
+          pcds: new Set(), n: 0 };
+        this.sel.set(k, a);
+      }
       a.n += 1;
       if (x.qty !== null && x.qty !== undefined) { a.qty += x.qty; a.has_qty = true; }
+      if (x.stock !== null && x.stock !== undefined) { a.stock += x.stock; a.has_stock = true; }
       if (x.pcd) a.pcds.add(x.pcd);
     }
     this.has_selection = this.sel.size > 0;
@@ -166,12 +171,13 @@ class Model {
     return unitOf(b.group_name);
   }
 
-  /** [selection qty or null, pcd 'YYYY-MM-DD' or null] for a block: unit of its Group + style. */
+  /** [selection qty or null, pcd 'YYYY-MM-DD' or null, stock or null] for a block. */
   selection_of(b) {
     const a = this.sel.get(ck(this.block_unit(b), b.style));
-    if (!a) return [null, null];
+    if (!a) return [null, null, null];
     const pcd = a.pcds.size === 1 ? [...a.pcds][0] : null;
-    return [a.has_qty ? a.qty : null, pcd];
+    const stock = a.has_stock && a.stock !== 0 ? a.stock : null;
+    return [a.has_qty ? a.qty : null, pcd, stock];
   }
 
   /** Everything the user must look at: missing matches, unit mismatches, styles in two units, PCD conflicts ... */
@@ -338,13 +344,14 @@ class Model {
       diff.push(ref - ttl[i]);
     }
     const diffM = (ttlM !== null && hasPreM && K !== null && K !== undefined) ? K - ttlM : null;
-    const [sel, pcd] = this.selection_of(b);
+    const [sel, pcd, stock] = this.selection_of(b);
     const sum = (arr) => arr.reduce((a, x) => a + x, 0);
     const total = L + M + sum(weekly) + sum(over) + sum(fcw) + sum(fce);
     const gap = total - (sel || 0); // blank Selection Qty counts as 0 (same as the Excel formula)
     return {
       style, unit, pre, pre_labels: this.pre_labels, tp, cum, po: weekly, fc: fcw, fc_extra: fce, ttl, diff,
-      L, M, over, over_labels: overLabels, ttlL, ttlM, diffM, sel_gap: gap, selection: sel, pcd, total_po_fc: total,
+      L, M, over, over_labels: overLabels, ttlL, ttlM, diffM, sel_gap: gap, selection: sel, pcd, stock,
+      total_po_fc: total,
       has_L: hasPreL, has_M: hasPreM,
     };
   }

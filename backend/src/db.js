@@ -120,6 +120,12 @@ async function initDatabase() {
     let sql = fs.readFileSync(SCHEMA_FILE, 'utf8');
     sql = sql.replace(/stimulationMcFc/g, config.database);
     await conn.query(sql);
+    const [columns] = await conn.query(
+      'SELECT COUNT(*) AS n FROM information_schema.COLUMNS '
+      + "WHERE TABLE_SCHEMA=? AND TABLE_NAME='selection' AND COLUMN_NAME='stock'",
+      [config.database],
+    );
+    if (!columns[0].n) await conn.query('ALTER TABLE selection ADD COLUMN stock DOUBLE NULL');
   } finally {
     await conn.end();
   }

@@ -7,7 +7,7 @@
  *   OE files (new orders)             -> rows of [style, ehd_date, qty]
  *   Forecast file                     -> {style: {monday: qty}} + forecast week number
  *   Line plan (WEEKLYPLAN)            -> plan rows
- *   Selection Qty / PCD file          -> rows of {unit, style, qty, pcd, row}
+ *   Selection Qty / PCD file          -> rows of {unit, style, qty, pcd, stock, row}
  */
 const { XlsxBook } = require('./xlsxReader');
 const {
@@ -260,6 +260,14 @@ async function parseLineplan(path, shiftWeeks = 0) {
 // ---------------------------------------------------------------- Selection Qty / PCD
 const SEL_HEADERS = { unit: 'UNIT', style: 'FG IMAN CODE', qty: 'FINAL SELECTION QTY', pcd: 'PCD' };
 
+function stockColumn(headers) {
+  const normalized = headers.map((v, i) => [norm(v), i]);
+  const exact = normalized.filter(([h]) => h === 'STOCK');
+  if (exact.length) return exact[0][1];
+  const matches = normalized.filter(([h]) => h.startsWith('STOCK') || h.includes('STOCK'));
+  return matches.length === 1 ? matches[0][1] : null;
+}
+
 /**
  * Selection Qty / PCD sheet. Columns are found by header name (UNIT, FG IMAN CODE, FINAL SELECTION QTY, PCD)
  * in the first rows of any sheet, so the sheet name and column letters may change from week to week.
@@ -274,9 +282,7 @@ async function parseSelection(path) {
       let cols = {};
       for (let i = 0; i < heads.length; i++) {
         const names = {};
-        heads[i].forEach((v, j) => {
-          if (v !== null && v !== undefined) names[String(v).replace(/\s+/g, ' ').trim().toUpperCase()] = j;
-        });
+        heads[i].forEach((v, j) => { if (v !== null && v !== undefined) names[norm(v)] = j; });
         if ('FG IMAN CODE' in names && 'UNIT' in names) { headRow = i + 1; cols = names; break; }
       }
       if (headRow === null) continue;
@@ -286,6 +292,8 @@ async function parseSelection(path) {
       const sti = cols[SEL_HEADERS.style];
       const qi = cols[SEL_HEADERS.qty];
       const pi = cols[SEL_HEADERS.pcd];
+      const siStock = stockColumn(heads[headRow - 1]);
+      if (siStock === null) console.warn(`Sheet '${title}': STOCK header not found; Stock will be left empty.`);
       const rows = [];
       await book.eachRow(si, (n, row) => {
         const style = sti < row.length ? normStyle(row[sti]) : null;
@@ -293,7 +301,8 @@ async function parseSelection(path) {
         if (!style || !unit) return;
         rows.push({
           unit, style, qty: qi < row.length ? toNum(row[qi]) : null,
-          pcd: pi < row.length ? toDate(row[pi]) : null, row: n,
+          pcd: pi < row.length ? toDate(row[pi]) : null,
+          stock: siStock !== null && siStock < row.length ? toNum(row[siStock]) : null, row: n,
         });
       }, { fromRow: headRow + 1 });
       if (!rows.length) throw new ParseError(`Sheet '${title}': no data rows under the headers.`);

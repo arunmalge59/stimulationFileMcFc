@@ -2,10 +2,14 @@
 /** Selection Qty / PCD (Unit + Style) and Sel GAP (port of tests/test_selection.py) */
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const ExcelJS = require('exceljs');
 const { db, fresh } = require('./helpers');
 const { Model } = require('../src/engine');
 const { buildWorkbook } = require('../src/generator');
+const { parseSelection } = require('../src/parsers');
 
 test.after(() => db.closePool());
 
@@ -17,18 +21,92 @@ async function setup(c) {
   await c.run("INSERT INTO uploads(id,kind,format,filename,detail) VALUES(4,'forecast','Forecast','f','{\"fc_week\":47,\"first_monday\":\"2026-11-16\"}')");
 }
 const block = (c, style, group, seq = 0) => c.run("INSERT INTO plan_blocks(style,seq,group_name,style_label,plan_row_ids) VALUES(?,?,?,?,'[]')", [style, seq, group, style]);
-const sel = (c, unit, style, qty, pcd = null) => c.run('INSERT INTO selection(upload_id,unit,style,qty,pcd) VALUES(3,?,?,?,?)', [unit, style, qty, pcd]);
+const sel = (c, unit, style, qty, pcd = null, stock = null) => c.run(
+  'INSERT INTO selection(upload_id,unit,style,qty,pcd,stock) VALUES(3,?,?,?,?,?)',
+  [unit, style, qty, pcd, stock],
+);
+
+async function selectionFile(stockCol, headerRow = 2, stockHeader = 'STOCK', extraBefore = false) {
+  const file = path.join(
+    os.tmpdir(),
+    `selection-stock-${process.pid}-${Date.now()}-${stockCol}-${stockHeader.replace(/\s/g, '')}-${extraBefore}.xlsx`,
+  );
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('19th Nov');
+  const headers = { 1: 'UNIT', 2: 'FG IMAN CODE', 3: 'FINAL SELECTION QTY', 4: 'PCD' };
+  for (const [col, value] of Object.entries(headers)) ws.getRow(headerRow).getCell(Number(col)).value = value;
+  if (extraBefore) ws.getRow(headerRow).getCell(stockCol - 1).value = 'EXTRA';
+  ws.getRow(headerRow).getCell(stockCol).value = stockHeader;
+  ws.getRow(headerRow + 1).getCell(1).value = 37;
+  ws.getRow(headerRow + 1).getCell(2).value = '359372';
+  ws.getRow(headerRow + 1).getCell(3).value = 18766;
+  ws.getRow(headerRow + 1).getCell(4).value = new Date('2026-11-19T00:00:00Z');
+  ws.getRow(headerRow + 1).getCell(stockCol).value = 18766;
+  await wb.xlsx.writeFile(file);
+  return file;
+}
+
+test('Selection STOCK header moves without a fixed column', async () => {
+  const files = [];
+  try {
+    for (const [stockCol, stockHeader, extraBefore] of [
+      [43, 'STOCK', false],
+      [46, 'STOCK', false],
+      [46, 'STOCK QTY', true],
+    ]) {
+      const file = await selectionFile(stockCol, 4, stockHeader, extraBefore);
+      files.push(file);
+      const parsed = await parseSelection(file);
+      assert.equal(parsed.rows[0].stock, 18766);
+    }
+  } finally {
+    await Promise.all(files.map((file) => fs.unlink(file)));
+  }
+});
+
+test('missing Selection STOCK header warns once and leaves Stock empty', async () => {
+  const file = path.join(os.tmpdir(), `selection-no-stock-${process.pid}-${Date.now()}.xlsx`);
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('19th Nov');
+  ws.getRow(2).values = ['UNIT', 'FG IMAN CODE', 'FINAL SELECTION QTY', 'PCD'];
+  ws.getRow(3).values = [37, '359372', 18766, new Date('2026-11-19T00:00:00Z')];
+  await wb.xlsx.writeFile(file);
+  const warn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args);
+  try {
+    const parsed = await parseSelection(file);
+    assert.equal(parsed.rows[0].stock, null);
+    assert.equal(warnings.length, 1);
+  } finally {
+    console.warn = warn;
+    await fs.unlink(file);
+  }
+});
+
+test('old Selection table gains Stock without losing rows', () => db.connect(async (c) => {
+  await fresh();
+  await c.run('ALTER TABLE selection DROP COLUMN stock');
+  await c.run("INSERT INTO uploads(id,kind,format,filename,detail) VALUES(3,'selection','x','sel','{}')");
+  await c.run('INSERT INTO selection(upload_id,unit,style,qty,pcd,src_row) VALUES(3,\'37\',\'359372\',18766,NULL,3)');
+  await db.initDatabase();
+  const columns = await c.all('SHOW COLUMNS FROM selection');
+  assert.ok(columns.some((x) => x.Field === 'stock'));
+  const row = await c.one('SELECT stock FROM selection WHERE style=\'359372\'');
+  assert.equal(row.stock, null);
+}));
 
 test('duplicates are summed, units stay separate', () => db.connect(async (c) => {
   await setup(c);
   await block(c, '116954', 'UNIT-37'); await block(c, '308169', 'UNIT-25', 1);
-  await sel(c, '37', '116954', 100, '2026-10-15'); await sel(c, '37', '116954', 38, '2026-10-15');
-  await sel(c, '49', '116954', 1000, '2026-10-15');
-  await sel(c, '25', '308169', 5, '2026-12-01');
+  await sel(c, '37', '116954', 100, '2026-10-15', 10);
+  await sel(c, '37', '116954', 38, '2026-10-15', 5);
+  await sel(c, '49', '116954', 1000, '2026-10-15', 100);
+  await sel(c, '25', '308169', 5, '2026-12-01', 2);
   const m = await Model.create(c);
   const b = Object.fromEntries(m.blocks.map((x) => [x.style, x]));
-  assert.deepEqual(m.selection_of(b['116954']), [138, '2026-10-15']); // unit 37 only, rows summed, unit 49 NOT added
-  assert.deepEqual(m.selection_of(b['308169']), [5, '2026-12-01']);
+  assert.deepEqual(m.selection_of(b['116954']), [138, '2026-10-15', 15]); // unit 37 only, rows summed, unit 49 NOT added
+  assert.deepEqual(m.selection_of(b['308169']), [5, '2026-12-01', 2]);
   assert.deepEqual(m.selection_report().two_units[0].units, { 37: 138, 49: 1000 });
 }));
 
@@ -37,7 +115,7 @@ test('unit mismatch and missing styles', () => db.connect(async (c) => {
   await block(c, '348014', 'UNIT-25'); await block(c, '311957', 'UNIT-25', 1);
   await sel(c, '37', '348014', 19212, '2026-10-01'); await sel(c, '25', '999999', 1);
   const m = await Model.create(c);
-  assert.deepEqual(m.selection_of(m.blocks[0]), [null, null]);
+  assert.deepEqual(m.selection_of(m.blocks[0]), [null, null, null]);
   const rep = m.selection_report();
   assert.equal(rep.unit_mismatch[0].style, '348014');
   assert.equal(rep.unit_mismatch[0].plan_unit, '25');
@@ -50,7 +128,7 @@ test('PCD conflict leaves PCD blank', () => db.connect(async (c) => {
   await block(c, '100997', 'UNIT-43 P1');
   await sel(c, '43', '100997', 10, '2026-10-01'); await sel(c, '43', '100997', 5, '2026-10-09');
   const m = await Model.create(c);
-  assert.deepEqual(m.selection_of(m.blocks[0]), [15, null]);
+  assert.deepEqual(m.selection_of(m.blocks[0]), [15, null, null]);
   assert.deepEqual(m.selection_report().pcd_conflict[0].dates, ['2026-10-01', '2026-10-09']);
 }));
 
@@ -132,7 +210,7 @@ test('workbook cells and blanks', () => db.connect(async (c) => {
   await c.run("INSERT INTO po_lines(upload_id,style,ehd,monday,qty) VALUES(2,'111111','2026-11-25','2026-11-23',100)");
   await c.run("INSERT INTO fc_weekly(upload_id,style,monday,qty) VALUES(4,'111111','2026-11-30',40)");
   await c.run("INSERT INTO fc_weekly(upload_id,style,monday,qty) VALUES(4,'111111','2026-11-16',999)"); // before first column: not used
-  await sel(c, '25', '111111', 500, '2026-12-25');
+  await sel(c, '25', '111111', 500, '2026-12-25', 250);
   const { buffer } = await buildWorkbook(c);
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer);
@@ -141,11 +219,12 @@ test('workbook cells and blanks', () => db.connect(async (c) => {
   assert.deepEqual([0, 1, 2, 3, 4, 5].map((k) => v(2 + k, 6)), ['Total Plan', 'Cumulative', 'PO received', 'FC WK  47', 'G.TTL', 'Difference']);
   assert.equal(v(3, 7), 500);
   assert.equal(v(3, 8).toISOString().slice(0, 10), '2026-12-25');
+  assert.equal(v(3, 10), 250);
   const f = v(3, 9).formula;
   assert.ok(f.startsWith('SUM(L4:') && f.includes('-G3'), f);
   assert.equal(v(4, 14), 100); // PO 23-Nov
   assert.equal(v(5, 15), 40); // FC 30-Nov
-  for (let k = 0; k < 6; k++) for (const col of [10, 11, 12, 13]) assert.equal(v(2 + k, col), null); // Stock, Production, Oct, Nov blank
+  for (let k = 0; k < 6; k++) for (const col of [11, 12, 13]) assert.equal(v(2 + k, col), null); // Production, Oct, Nov blank
   for (const k of [0, 4, 5]) for (let col = 7; col < 60; col++) assert.equal(v(2 + k, col), null); // Total Plan, G.TTL, Difference empty
 }));
 

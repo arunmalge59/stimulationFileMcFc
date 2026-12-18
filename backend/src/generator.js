@@ -5,7 +5,7 @@
  * Top section : the Weekly plan rows exactly as in the Weekly plan file (Merchant stays empty there).
  * Style blocks: only the 'PO received' and 'FC WK n' rows are filled (PO received also fills the month columns
  * Sep / Oct / Nov ... that come before the weekly columns). Everything else (Total Plan, Cumulative, G.TTL,
- * Difference, Stock, Production) is left empty for the team. Selection Qty, PCD and Sel GAP come from the
+ * Difference, Production) is left empty for the team. Selection Qty, PCD, Stock and Sel GAP come from the
  * Selection file. Weekly columns = the dates of the Weekly plan sheet.
  */
 const ExcelJS = require('exceljs');
@@ -135,9 +135,10 @@ async function buildWorkbook(db, includeOe = null, preMode = null) {
       cell(po, col).value = d.over[k];
     });
     fcxCols.forEach((col, k) => { cell(fc, col).value = d.fc_extra[k]; }); // extra forecast weeks after the last weekly column
-    // Selection Qty, PCD (from the Selection file: unit + style) and Sel GAP (live formula) on the Cumulative row
+    // Selection Qty, PCD, Stock (from the Selection file: unit + style) and Sel GAP on the Cumulative row
     if (d.selection !== null && d.selection !== undefined) { cell(cum, 7).value = d.selection; cell(cum, 7).numFmt = '#,##0'; }
     if (d.pcd) { cell(cum, 8).value = utcDate(d.pcd); cell(cum, 8).numFmt = 'dd-mmm'; }
+    if (d.stock !== null && d.stock !== undefined) { cell(cum, 10).value = d.stock; cell(cum, 10).numFmt = '#,##0'; }
     cell(cum, 9).value = { formula: `SUM(L${po}:${colLetter(end)}${po})+SUM(L${fc}:${colLetter(end)}${fc})-G${cum}` };
     cell(cum, 9).numFmt = '#,##0;[Red]-#,##0';
     r += 6;
