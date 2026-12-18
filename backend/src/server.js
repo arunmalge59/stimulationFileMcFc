@@ -280,37 +280,6 @@ app.put('/api/blocks/:style', async (req, res) => {
   });
 });
 
-// ------------------------------------------------------------------ adjustments
-app.get('/api/adjustments', async (req, res) => {
-  await db.connect(async (c) => res.json(await c.all('SELECT * FROM adjustments ORDER BY id DESC')));
-});
-
-app.post('/api/adjustments', async (req, res) => {
-  const data = req.body || {};
-  await db.connect(async (c) => {
-    try {
-      const style = String(data.style === undefined || data.style === null ? '' : data.style).trim();
-      if (data.date === undefined) throw new Error("'date'");
-      if (!validIso(data.date)) throw new Error(`Invalid isoformat string: '${data.date}'`);
-      if (data.delta === undefined) throw new Error("'delta'");
-      const delta = typeof data.delta === 'number' ? data.delta : (String(data.delta).trim() === '' ? NaN : Number(data.delta));
-      if (Number.isNaN(delta)) throw new Error(`could not convert string to float: '${data.delta}'`);
-      const mon = addDays(data.date, -weekday(data.date));
-      await c.run('INSERT INTO adjustments(style, monday, delta, note) VALUES(?,?,?,?)', [style, mon, delta, data.note || '']);
-      return res.json({ ok: true, monday: mon });
-    } catch (e) {
-      return err(res, `Please give style, a valid date and a number. (${e.message})`);
-    }
-  });
-});
-
-app.delete('/api/adjustments/:aid', async (req, res) => {
-  await db.connect(async (c) => {
-    await c.run('DELETE FROM adjustments WHERE id=?', [parseInt(req.params.aid, 10)]);
-    return res.json({ ok: true });
-  });
-});
-
 // ------------------------------------------------------------------ download
 app.get('/api/download', async (req, res) => {
   await db.connect(async (c) => {
@@ -351,7 +320,7 @@ app.delete('/api/merchants/:style', async (req, res) => {
 // ------------------------------------------------------------------ reset
 app.post('/api/reset', async (req, res) => {
   await db.connect(async (c) => {
-    for (const t of ['uploads', 'plan_rows', 'plan_blocks', 'adjustments', 'settings', 'prev_po', 'po_lines', 'fc_weekly', 'plan_qty']) {
+    for (const t of ['uploads', 'plan_rows', 'plan_blocks', 'settings', 'prev_po', 'po_lines', 'fc_weekly', 'plan_qty']) {
       await c.run(`DELETE FROM ${t}`);
     }
     return res.json({ ok: true });

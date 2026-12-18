@@ -112,16 +112,6 @@ CREATE TABLE IF NOT EXISTS prev_po (
   CONSTRAINT fk_prev_upload FOREIGN KEY (upload_id) REFERENCES uploads(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
-CREATE TABLE IF NOT EXISTS adjustments (
-  id         INT          NOT NULL AUTO_INCREMENT,
-  style      VARCHAR(20)  NOT NULL,
-  monday     DATE         NOT NULL,
-  delta      DOUBLE       NOT NULL,
-  note       VARCHAR(500) NULL,
-  created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (id)
-) ENGINE=InnoDB;
-
 CREATE TABLE IF NOT EXISTS selection (
   id        BIGINT      NOT NULL AUTO_INCREMENT,
   upload_id INT         NOT NULL,

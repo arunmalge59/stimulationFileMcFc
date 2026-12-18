@@ -3,7 +3,7 @@
  * MySQL access (port of stim/db.py).
  *
  *   working tables : uploads, po_lines, po_conflicts, fc_weekly, plan_rows, plan_qty, plan_blocks, prev_po,
- *                    adjustments, selection, settings   -> wiped on every server start / page refresh
+ *                    selection, settings             -> wiped on every server start / page refresh
  *   kept for ever  : merchants (style -> merchant master data)
  */
 const fs = require('fs');
@@ -22,7 +22,7 @@ const SCHEMA_FILE = path.join(__dirname, '..', '..', 'database', 'schema.sql');
 const SEED_FILE = path.join(__dirname, '..', 'seed_merchants.json');
 
 const WORK_TABLES = ['po_lines', 'po_conflicts', 'fc_weekly', 'plan_qty', 'plan_rows', 'plan_blocks', 'prev_po',
-  'adjustments', 'selection', 'settings', 'uploads'];
+  'selection', 'settings', 'uploads'];
 
 const DEFAULT_SETTINGS = {
   lag_weeks: 2,          // Difference row = cumulative plan from N weeks earlier - G.TTL

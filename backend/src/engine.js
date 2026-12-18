@@ -93,10 +93,6 @@ class Model {
     for (const x of await c.all('SELECT style, unit, old_file, new_file, old_qty, new_qty FROM po_conflicts')) {
       this.po_conf.set(ck(x.unit, x.style), { ...x });
     }
-    this.adj = {};
-    for (const x of await c.all('SELECT style, monday, SUM(delta) q FROM adjustments GROUP BY style, monday')) {
-      (this.adj[x.style] = this.adj[x.style] || {})[x.monday] = x.q;
-    }
     this.fc = {};
     for (const x of await c.all('SELECT style, monday, SUM(qty) q FROM fc_weekly GROUP BY style, monday')) {
       (this.fc[x.style] = this.fc[x.style] || {})[x.monday] = x.q;
@@ -237,7 +233,6 @@ class Model {
         for (const [mon, q] of Object.entries(this.po_u[style][u])) d[mon] = (d[mon] || 0) + q;
       }
     }
-    for (const [m, q] of Object.entries(this.adj[style] || {})) d[m] = (d[m] || 0) + q;
     return d;
   }
 

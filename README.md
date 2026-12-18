@@ -60,7 +60,7 @@ The downloaded workbook starts with the Weekly plan rows, followed by the style 
 
 ### API (unchanged)
 `POST /api/upload` · `GET /api/status` · `DELETE /api/uploads/:id` · `POST /api/settings` · `GET|PUT /api/blocks/:style` ·
-`GET|POST /api/adjustments` · `DELETE /api/adjustments/:id` · `GET /api/download` · `GET|POST /api/merchants` ·
+`GET /api/download` · `GET|POST /api/merchants` ·
 `DELETE /api/merchants/:style` · `POST /api/reset`
 
 ## Small technical differences (no effect on the numbers)

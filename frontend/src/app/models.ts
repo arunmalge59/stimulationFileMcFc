@@ -86,15 +86,6 @@ export interface BlockPreview {
   };
 }
 
-export interface Adjustment {
-  id: number;
-  style: string;
-  monday: string;
-  delta: number;
-  note: string;
-  created_at: string;
-}
-
 export interface Merchant {
   style: string;
   merchant: string;

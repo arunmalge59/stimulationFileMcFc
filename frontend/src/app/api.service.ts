@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
-import { Adjustment, BlockPreview, Merchant, Status, UploadResult } from './models';
+import { BlockPreview, Merchant, Status, UploadResult } from './models';
 
 /** Same message the old page showed: the backend answers {error: "..."} */
 export function errorText(e: unknown): string {
@@ -31,12 +31,6 @@ export class ApiService {
   block(style: string, includeOe: boolean) {
     return firstValueFrom(this.http.get<BlockPreview>(`/api/blocks/${style}?include_oe=${includeOe ? 1 : 0}`));
   }
-
-  adjustments() { return firstValueFrom(this.http.get<Adjustment[]>('/api/adjustments')); }
-  addAdjustment(body: { style: string; date: string; delta: string; note: string }) {
-    return firstValueFrom(this.http.post('/api/adjustments', body));
-  }
-  deleteAdjustment(id: number) { return firstValueFrom(this.http.delete('/api/adjustments/' + id)); }
 
   merchants() { return firstValueFrom(this.http.get<Merchant[]>('/api/merchants')); }
   saveMerchant(style: string, merchant: string) { return firstValueFrom(this.http.post('/api/merchants', { style, merchant })); }
