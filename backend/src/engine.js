@@ -29,16 +29,15 @@ class Model {
     if (preMode) m.s.pre_mode = preMode;
     m.n = pyInt(m.s.n_weeks);
     m.lag = pyInt(m.s.lag_weeks);
-    m.n_over = pyInt(m.s.overflow_months);
     m.fc_week = null;
     m.plan_n = null;
     m.w0 = await m._start();
     if (m.plan_n) m.n = m.plan_n; // weekly columns = weeks of the line plan
     m.weeks = Array.from({ length: m.n }, (_, i) => addDays(m.w0, 7 * i));
     m.last = m.weeks[m.weeks.length - 1];
-    m.over_months = Array.from({ length: m.n_over }, (_, i) => addMonths(addDays(m.last, 7), i));
     m.month_start = m.w0.slice(0, 8) + '01';
     await m._load();
+    m._configureOverMonths();
     m._configureFcExtra();
     return m;
   }
@@ -82,6 +81,14 @@ class Model {
       st[x.monday] = (st[x.monday] || 0) + x.q;
       const su = (this.po_u[x.style] = this.po_u[x.style] || {});
       (su[uk(x.unit)] = su[uk(x.unit)] || {})[x.monday] = x.q;
+    }
+    this.po_d = {}; // style -> unit -> actual EHD date -> qty
+    for (const x of await c.all(
+      `SELECT p.style, p.unit, DATE_FORMAT(p.ehd, '%Y-%m-%d') ehd, SUM(p.qty) q
+       FROM po_lines p JOIN uploads u ON u.id=p.upload_id
+       WHERE u.kind IN (?) GROUP BY p.style, p.unit, ehd`, [kinds])) {
+      const su = (this.po_d[x.style] = this.po_d[x.style] || {});
+      (su[uk(x.unit)] = su[uk(x.unit)] || {})[x.ehd] = x.q;
     }
     for (const x of await c.all(
       `SELECT p.style, p.unit, DATE_FORMAT(p.ehd, '%Y-%m') ym, SUM(p.qty) q FROM po_lines p JOIN uploads u ON u.id=p.upload_id
@@ -127,6 +134,15 @@ class Model {
     this._buildPreMonths();
   }
 
+  _configureOverMonths() {
+    const keys = new Set();
+    for (const b of this.blocks) {
+      for (const k of Object.keys(this.po_after(b.style, null))) keys.add(k);
+    }
+    this.over_months = [...keys].sort(cmpStr);
+    this.n_over = this.over_months.length;
+  }
+
   _configureFcExtra() {
     const raw = this.s.fc_extra_weeks;
     const rawText = raw === null || raw === undefined ? '' : String(raw).trim();
@@ -143,21 +159,24 @@ class Model {
     this.fc_extra_weeks = Array.from({ length: this.fc_extra }, (_, i) => addDays(this.last, 7 * (i + 1)));
   }
 
-  /** Selection Qty / PCD per (unit, style): quantities of the same unit + style are summed, different units never. */
+  /** Selection Qty / PCD per style: quantities of all units of the same style are summed. */
   async _loadSelection() {
-    this.sel = new Map(); // key -> {unit, style, qty, has_qty, stock, has_stock, pcds:Set, n}
+    this.sel = new Map(); // style -> {style, qty, has_qty, stock, has_stock, pcds:Map, units:Set, n}
     for (const x of await this.db.all('SELECT unit, style, qty, pcd, stock FROM selection ORDER BY src_row, id')) {
-      const k = ck(x.unit, x.style);
-      let a = this.sel.get(k);
+      let a = this.sel.get(x.style);
       if (!a) {
-        a = { unit: x.unit, style: x.style, qty: 0.0, has_qty: false, stock: 0.0, has_stock: false,
-          pcds: new Set(), n: 0 };
-        this.sel.set(k, a);
+        a = { style: x.style, qty: 0.0, has_qty: false, stock: 0.0, has_stock: false,
+          pcds: new Map(), units: new Set(), n: 0 };
+        this.sel.set(x.style, a);
       }
       a.n += 1;
+      a.units.add(x.unit);
       if (x.qty !== null && x.qty !== undefined) { a.qty += x.qty; a.has_qty = true; }
       if (x.stock !== null && x.stock !== undefined) { a.stock += x.stock; a.has_stock = true; }
-      if (x.pcd) a.pcds.add(x.pcd);
+      if (x.pcd) {
+        if (!a.pcds.has(x.pcd)) a.pcds.set(x.pcd, new Set());
+        a.pcds.get(x.pcd).add(x.unit);
+      }
     }
     this.has_selection = this.sel.size > 0;
   }
@@ -169,53 +188,37 @@ class Model {
 
   /** [selection qty or null, pcd 'YYYY-MM-DD' or null, stock or null] for a block. */
   selection_of(b) {
-    const a = this.sel.get(ck(this.block_unit(b), b.style));
+    const a = this.sel.get(b.style);
     if (!a) return [null, null, null];
-    const pcd = a.pcds.size === 1 ? [...a.pcds][0] : null;
+    const pcd = a.pcds.size === 1 ? [...a.pcds.keys()][0] : null;
     const stock = a.has_stock && a.stock !== 0 ? a.stock : null;
     return [a.has_qty ? a.qty : null, pcd, stock];
   }
 
-  /** Everything the user must look at: missing matches, unit mismatches, styles in two units, PCD conflicts ... */
+  /** Everything the user must look at: missing matches, PCD conflicts, and styles outside the plan. */
   selection_report() {
-    const rep = { no_match: [], unit_mismatch: [], two_units: [], pcd_conflict: [], no_pcd: [], not_in_plan: [], no_qty: [] };
+    const rep = { no_match: [], pcd_conflict: [], no_pcd: [], not_in_plan: [], no_qty: [] };
     if (!this.has_selection) return rep;
-    const planUnits = {};
-    for (const b of this.blocks) (planUnits[b.style] = planUnits[b.style] || new Set()).add(this.block_unit(b));
-    for (const pr of this.plan_rows) { // a style may also have plan rows in other units
-      if (pr.order_desc && !pr.is_total) {
-        const st = normStyle(pr.order_desc);
-        if (st) (planUnits[st] = planUnits[st] || new Set()).add(unitOf(pr.group_name));
-      }
-    }
-    const byStyle = {}; // style -> {unit: entry}
-    for (const a of this.sel.values()) (byStyle[a.style] = byStyle[a.style] || {})[a.unit] = a;
     const known = new Set(this.blocks.map((b) => b.style));
-    const qtyMap = (o, skip) => Object.fromEntries(Object.entries(o).filter(([x]) => x !== skip).map(([x, v]) => [x, v.qty]));
     for (const b of this.blocks) {
       const st = b.style;
-      const u = this.block_unit(b);
-      const a = this.sel.get(ck(u, st));
-      const others = Object.fromEntries(Object.entries(byStyle[st] || {}).filter(([x]) => x !== u));
+      const a = this.sel.get(st);
       if (!a) {
-        if (Object.keys(others).length) {
-          rep.unit_mismatch.push({ style: st, plan_unit: u, sheet_units: qtyMap(others) });
-        } else {
-          rep.no_match.push({ style: st, unit: u });
-        }
+        rep.no_match.push({ style: st });
         continue;
       }
-      if (Object.keys(others).length) {
-        const all = {};
-        for (const k of Object.keys(byStyle[st]).sort(cmpStr)) all[k] = byStyle[st][k].qty;
-        rep.two_units.push({ style: st, block_unit: u, units: all });
-      }
-      if (a.pcds.size > 1) rep.pcd_conflict.push({ style: st, unit: u, dates: [...a.pcds].sort(cmpStr) });
-      else if (!a.pcds.size) rep.no_pcd.push({ style: st, unit: u });
-      if (!a.has_qty) rep.no_qty.push({ style: st, unit: u });
+      const units = [...a.units].sort(cmpStr);
+      if (a.pcds.size > 1) {
+        const dates = [...a.pcds.entries()].sort(([x], [y]) => cmpStr(x, y))
+          .map(([date, us]) => ({ date, units: [...us].sort(cmpStr) }));
+        rep.pcd_conflict.push({ style: st, dates });
+      } else if (!a.pcds.size) rep.no_pcd.push({ style: st, units });
+      if (!a.has_qty) rep.no_qty.push({ style: st, units });
     }
-    const keys = [...this.sel.values()].sort((x, y) => cmpStr(x.unit, y.unit) || cmpStr(x.style, y.style));
-    for (const a of keys) if (!known.has(a.style)) rep.not_in_plan.push({ style: a.style, unit: a.unit });
+    const keys = [...this.sel.values()].sort((x, y) => cmpStr(x.style, y.style));
+    for (const a of keys) {
+      if (!known.has(a.style)) rep.not_in_plan.push({ style: a.style, units: [...a.units].sort(cmpStr) });
+    }
     return rep;
   }
 
@@ -231,6 +234,21 @@ class Model {
     } else {
       for (const u of this._units_for(style, unit)) {
         for (const [mon, q] of Object.entries(this.po_u[style][u])) d[mon] = (d[mon] || 0) + q;
+      }
+    }
+    return d;
+  }
+
+  /** PO dated after the final weekly period, grouped by actual FTY EHD calendar month. */
+  po_after(style, unit = null) {
+    const d = {};
+    const cutoff = addDays(this.last, 7);
+    for (const u of this._units_for(style, unit)) {
+      for (const [ehd, q] of Object.entries((this.po_d[style] || {})[u] || {})) {
+        if (ehd >= cutoff) {
+          const k = ehd.slice(0, 7);
+          d[k] = (d[k] || 0) + q;
+        }
       }
     }
     return d;
@@ -258,7 +276,7 @@ class Model {
     const keys = new Set([ymOf(lastM), ymOf(addMonths(lastM, -1))]);
     if (this.pre_mode === 'mc') {
       for (const b of this.blocks) {
-        for (const [k, q] of Object.entries(this.pre_of(b.style, this.block_unit(b)))) if (q) keys.add(k);
+        for (const [k, q] of Object.entries(this.pre_of(b.style, null))) if (q) keys.add(k);
       }
     }
     this.pre_months = [...keys].sort(cmpStr);
@@ -274,7 +292,7 @@ class Model {
   compute(b) {
     const style = b.style;
     const unit = this.block_unit(b);
-    const po = this.po_total(style, unit);
+    const po = this.po_total(style, null);
     const fc = this.fc[style] || {};
     // PO: weekly, Oct/Nov (before first week), month buckets (after last week)
     const weekly = this.weeks.map((w) => po[w] || 0.0);
@@ -293,30 +311,16 @@ class Model {
     // Blank (null) when there is no PO in that month, or when the same unit + style is in two MC files.
     let pre = this.pre_months.map(() => null);
     if (this.pre_mode === 'mc' && !this.po_conf.has(ck(unit, style))) {
-      const by = this.pre_of(style, unit);
+      const by = this.pre_of(style, null);
       pre = this.pre_months.map((k) => by[k] || null);
       L = pre.slice(0, -1).reduce((a, q) => a + (q || 0), 0); // earlier months / last month, as the G.TTL opening balance
       M = pre[pre.length - 1] || 0.0;
     }
-    // After the last weekly column the original file keeps month buckets. A week belongs to the month
-    // that holds its Thursday (majority of its days; matches 52 of 55 styles of the Week-45 file). Only months that
-    // have quantity are listed, in order, one per column, and each column is labelled with its month, e.g. Sep(2027).
-    const byMonth = {};
-    for (const [m, q] of Object.entries(po)) {
-      if (m > this.last) {
-        const end = addDays(m, pyInt(this.s.month_rule_day));
-        const k = ymOf(end);
-        byMonth[k] = (byMonth[k] || 0.0) + q;
-      }
-    }
-    const keys = Object.keys(byMonth).sort(cmpStr);
-    const over = new Array(this.n_over).fill(0.0);
-    const overLabels = new Array(this.n_over).fill(null);
-    keys.forEach((k, i) => {
-      const idx = Math.min(i, this.n_over - 1);
-      over[idx] += byMonth[k];
-      if (overLabels[idx] === null) overLabels[idx] = `${monthLabel(k)}(${parseInt(k.slice(0, 4), 10)})`;
-    });
+    // PO after the final weekly period is grouped by the actual FTY EHD calendar month.
+    const byMonth = this.po_after(style, null);
+    const over = this.over_months.map((k) => byMonth[k] || 0.0);
+    const overLabels = this.over_months.map((k) =>
+      k in byMonth ? `${monthLabel(k)}(${parseInt(k.slice(0, 4), 10)})` : null);
     const fcw = this.weeks.map((w) => fc[w] || 0.0);
     const fce = this.fc_extra_weeks.map((w) => fc[w] || 0.0);
     const tp = this.weeks.map((w) => b.plan_row_ids.reduce((a, rid) => a + ((this.plan_qty[rid] || {})[w] || 0.0), 0));

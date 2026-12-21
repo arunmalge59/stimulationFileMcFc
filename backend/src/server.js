@@ -159,32 +159,21 @@ app.get('/api/status', async (req, res) => {
       warn.push('No Selection Qty / PCD file uploaded yet. Selection Qty, PCD stay blank and Sel GAP shows total PO + FC.');
     } else if (m.blocks.length) {
       const rep = m.selection_report();
-      const f = fmtInt;
-      for (const x of rep.unit_mismatch) {
-        warn.push(`Style ${x.style}: the Selection sheet has it under unit `
-          + Object.entries(x.sheet_units).map(([u, q]) => `${u} (${f(q)})`).join(' and ')
-          + `, but the Weekly plan block is unit ${x.plan_unit}. Selection Qty and PCD are left blank.`);
-      }
-      for (const x of rep.two_units) {
-        const others = Object.entries(x.units).filter(([u]) => u !== x.block_unit);
-        warn.push(`Style ${x.style} is in two units (${Object.entries(x.units).map(([u, q]) => `${u}: ${f(q)}`).join('; ')}). `
-          + `The block is unit ${x.block_unit}, so only ${f(x.units[x.block_unit])} was used. `
-          + others.map(([u, q]) => `${f(q)} (unit ${u})`).join('; ')
-          + ' was not used. Sel GAP uses the PO and FC of this block only. Please check.');
-      }
       for (const x of rep.pcd_conflict) {
-        warn.push(`Style ${x.style} unit ${x.unit} has different PCD dates (${x.dates.join(', ')}). PCD is left blank - please check.`);
+        warn.push(`Style ${x.style} has different PCD dates (${x.dates.map((d) =>
+          `${d.date} (${d.units.map((u) => `unit ${u}`).join(', ')})`).join('; ')}). PCD is left blank - please check.`);
       }
       if (rep.no_match.length) {
         warn.push(`${rep.no_match.length} line-plan styles have no Selection Qty in the Selection file (Selection Qty and PCD left blank): `
-          + rep.no_match.map((x) => `${x.style} (unit ${x.unit})`).join(', '));
+          + rep.no_match.map((x) => x.style).join(', '));
       }
       if (rep.no_pcd.length) {
-        warn.push('Selection Qty found but no PCD date for: ' + rep.no_pcd.map((x) => `${x.style} (unit ${x.unit})`).join(', '));
+        warn.push('Selection Qty found but no PCD date for: '
+          + rep.no_pcd.map((x) => `${x.style} (${x.units.map((u) => `unit ${u}`).join(', ')})`).join(', '));
       }
       if (rep.not_in_plan.length) {
         warn.push('Styles in the Selection file but not in the Weekly plan (ignored): '
-          + rep.not_in_plan.map((x) => `${x.style} (unit ${x.unit})`).join(', '));
+          + rep.not_in_plan.map((x) => `${x.style} (${x.units.map((u) => `unit ${u}`).join(', ')})`).join(', '));
       }
     }
     if (m.blocks.length && !m.blocks.some((b) => b.merchant)) {

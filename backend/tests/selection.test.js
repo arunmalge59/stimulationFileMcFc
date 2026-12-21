@@ -96,7 +96,7 @@ test('old Selection table gains Stock without losing rows', () => db.connect(asy
   assert.equal(row.stock, null);
 }));
 
-test('duplicates are summed, units stay separate', () => db.connect(async (c) => {
+test('Selection Qty and Stock are summed across units', () => db.connect(async (c) => {
   await setup(c);
   await block(c, '116954', 'UNIT-37'); await block(c, '308169', 'UNIT-25', 1);
   await sel(c, '37', '116954', 100, '2026-10-15', 10);
@@ -105,31 +105,33 @@ test('duplicates are summed, units stay separate', () => db.connect(async (c) =>
   await sel(c, '25', '308169', 5, '2026-12-01', 2);
   const m = await Model.create(c);
   const b = Object.fromEntries(m.blocks.map((x) => [x.style, x]));
-  assert.deepEqual(m.selection_of(b['116954']), [138, '2026-10-15', 15]); // unit 37 only, rows summed, unit 49 NOT added
+  assert.deepEqual(m.selection_of(b['116954']), [1138, '2026-10-15', 115]);
   assert.deepEqual(m.selection_of(b['308169']), [5, '2026-12-01', 2]);
-  assert.deepEqual(m.selection_report().two_units[0].units, { 37: 138, 49: 1000 });
+  assert.deepEqual(m.selection_report().no_match, []);
 }));
 
-test('unit mismatch and missing styles', () => db.connect(async (c) => {
+test('Selection unit differs from the Line Plan unit and missing styles', () => db.connect(async (c) => {
   await setup(c);
   await block(c, '348014', 'UNIT-25'); await block(c, '311957', 'UNIT-25', 1);
-  await sel(c, '37', '348014', 19212, '2026-10-01'); await sel(c, '25', '999999', 1);
+  await sel(c, '37', '348014', 19212, '2026-10-01', 0); await sel(c, '25', '999999', 1);
   const m = await Model.create(c);
-  assert.deepEqual(m.selection_of(m.blocks[0]), [null, null, null]);
+  assert.deepEqual(m.selection_of(m.blocks[0]), [19212, '2026-10-01', null]);
   const rep = m.selection_report();
-  assert.equal(rep.unit_mismatch[0].style, '348014');
-  assert.equal(rep.unit_mismatch[0].plan_unit, '25');
-  assert.deepEqual(rep.no_match.map((x) => x.style), ['311957']);
+  assert.deepEqual(rep.no_match, [{ style: '311957' }]);
   assert.deepEqual(rep.not_in_plan.map((x) => x.style), ['999999']);
+  assert.deepEqual(m.selection_of(m.blocks[1]), [null, null, null]);
 }));
 
 test('PCD conflict leaves PCD blank', () => db.connect(async (c) => {
   await setup(c);
   await block(c, '100997', 'UNIT-43 P1');
-  await sel(c, '43', '100997', 10, '2026-10-01'); await sel(c, '43', '100997', 5, '2026-10-09');
+  await sel(c, '43', '100997', 10, '2026-10-01'); await sel(c, '37', '100997', 5, '2026-10-09');
   const m = await Model.create(c);
   assert.deepEqual(m.selection_of(m.blocks[0]), [15, null, null]);
-  assert.deepEqual(m.selection_report().pcd_conflict[0].dates, ['2026-10-01', '2026-10-09']);
+  assert.deepEqual(m.selection_report().pcd_conflict[0].dates, [
+    { date: '2026-10-01', units: ['43'] },
+    { date: '2026-10-09', units: ['37'] },
+  ]);
 }));
 
 test('Sel GAP value; blank Selection Qty counts as 0', () => db.connect(async (c) => {
@@ -139,10 +141,14 @@ test('Sel GAP value; blank Selection Qty counts as 0', () => db.connect(async (c
     await c.run("INSERT INTO po_lines(upload_id,style,ehd,monday,qty) VALUES(2,?,'2026-11-25','2026-11-23',100)", [st]);
     await c.run("INSERT INTO fc_weekly(upload_id,style,monday,qty) VALUES(4,?,'2026-11-30',40)", [st]);
   }
+  await c.run("INSERT INTO po_lines(upload_id,style,ehd,monday,qty,unit) VALUES(2,'111111','2026-11-25','2026-11-23',60,'37')");
+  await c.run("INSERT INTO po_lines(upload_id,style,ehd,monday,qty,unit) VALUES(2,'111111','2026-11-25','2026-11-23',30,'49')");
   await sel(c, '25', '111111', 500);
+  await sel(c, '37', '111111', 200);
   const m = await Model.create(c);
   const d = Object.fromEntries(m.blocks.map((x) => [x.style, m.compute(x)]));
-  assert.equal(d['111111'].sel_gap, 140 - 500);
+  assert.equal(d['111111'].selection, 700);
+  assert.equal(d['111111'].sel_gap, 230 - 700);
   assert.equal(d['222222'].sel_gap, 140); // blank Selection Qty counts as 0: total PO + FC
 }));
 
