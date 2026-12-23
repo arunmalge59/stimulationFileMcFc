@@ -5,7 +5,31 @@ export interface UploadRow {
   filename: string;
   uploaded_at: string;
   n_rows: number;
-  detail: Record<string, unknown>;
+  detail: UploadDetail;
+}
+
+export interface UploadDetail {
+  original_filename?: string;
+  sheet?: string;
+  header_row?: number;
+  headers_used?: {
+    style?: string;
+    date?: string;
+    dates?: string[];
+    qty?: string;
+    unit?: string;
+    key_figures?: string;
+    week_columns?: string[];
+    group?: string;
+    row_name?: string;
+    order_description?: string;
+    customer?: string;
+    production_start?: string;
+    status?: string;
+    pcd?: string;
+    stock?: string;
+  };
+  [key: string]: unknown;
 }
 
 export interface Coverage {

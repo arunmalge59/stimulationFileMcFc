@@ -23,6 +23,7 @@ const MAX_COLS = 70;
 class ParseError extends Error {}
 
 const norm = (v) => (v === null || v === undefined ? '' : String(v).trim().toUpperCase().replace(/\s+/g, ' '));
+const headerText = (v) => v instanceof Date ? toDate(v) : String(v).trim();
 const at = (row, i) => (i < row.length && row[i] !== undefined ? row[i] : null);
 const findIdx = (cells, keys) => cells.findIndex((c) => keys.includes(c));
 
@@ -82,6 +83,12 @@ async function parsePo(path) {
           sheet: sn, header_row: hi + 1, style_col: sc + 1, date_col: `${dname} (col ${dc + 1})`,
           qty_col: `${qname} (col ${qc + 1})`, unit_col: uc !== null ? uc + 1 : null,
           skipped_no_date: skippedNoDate, skipped_no_qty: skippedNoQty,
+          headers_used: {
+            style: headerText(heads[hi][sc]),
+            date: headerText(heads[hi][dc]),
+            qty: headerText(heads[hi][qc]),
+            ...(uc !== null ? { unit: headerText(heads[hi][uc]) } : {}),
+          },
         },
       };
     }
@@ -130,7 +137,15 @@ async function parseOe(path) {
         return {
           format: 'OE / Extraction (new orders)',
           rows: out,
-          detail: { sheet: sn, refused_rows_ignored: refused, date_cols: dcs.map((i) => cells[i]) },
+          detail: {
+            sheet: sn, refused_rows_ignored: refused, date_cols: dcs.map((i) => cells[i]),
+            headers_used: {
+              style: headerText(heads[hi][ic]),
+              qty: headerText(heads[hi][qc]),
+              dates: dcs.map((i) => headerText(heads[hi][i])),
+              ...(sc !== null ? { status: headerText(heads[hi][sc]) } : {}),
+            },
+          },
         };
       }
     }
@@ -170,11 +185,15 @@ async function parseForecast(path, { sheet = null, week = null } = {}) {
     const cc = hn.indexOf('CC');
     const kf = hn.includes('KEY FIGURES') ? hn.indexOf('KEY FIGURES') : null;
     const wcols = new Map();
+    const weekHeaders = [];
     head.forEach((h, i) => {
       const n = toNum(h);
       if (n !== null && Math.trunc(n) >= 1 && Math.trunc(n) <= 53) {
         const yr = Math.round((n - Math.trunc(n)) * 10000);
-        if (yr >= 2000 && yr <= 2100 && i > cc) wcols.set(i, isoWeekMonday(Math.trunc(n), yr));
+        if (yr >= 2000 && yr <= 2100 && i > cc) {
+          wcols.set(i, isoWeekMonday(Math.trunc(n), yr));
+          weekHeaders.push(headerText(h));
+        }
       }
     });
     if (!wcols.size) throw new ParseError('No week columns like 45.2026 found in the forecast sheet.');
@@ -200,6 +219,11 @@ async function parseForecast(path, { sheet = null, week = null } = {}) {
       detail: {
         sheet, sheets_in_file: names.length, latest_tab_in_file: wk.length ? maxWk()[1] : null,
         weeks: `${first} .. ${mons[mons.length - 1]}`,
+        headers_used: {
+          style: headerText(head[cc]),
+          ...(kf !== null ? { key_figures: headerText(head[kf]) } : {}),
+          week_columns: weekHeaders,
+        },
       },
     };
   });
@@ -216,17 +240,21 @@ async function parseLineplan(path, shiftWeeks = 0) {
     if (si < 0) si = 0;
     const ws = await book.loadSheet(si);
     const hdr = [];
+    const rawHeaders = [];
     for (let c = 1; c <= 5; c++) {
       const v = ws.get(1, c);
+      rawHeaders.push(headerText(v));
       hdr.push(String(v === null || v === '' || v === 0 || v === false ? '' : v).trim().toLowerCase());
     }
     if (hdr[0] !== 'group' || hdr[1] !== 'row name' || hdr[2] !== 'order description') {
       throw new ParseError('Not a line plan sheet (expected Group, Row name, Order description, Customer, Production start).');
     }
     const wcols = new Map();
+    const weekHeaders = [];
     let c = 6;
     while (ws.get(1, c) instanceof Date) {
       wcols.set(c, addDays(mondayOf(toDate(ws.get(1, c))), 7 * shiftWeeks));
+      weekHeaders.push(headerText(ws.get(1, c)));
       c++;
     }
     if (!wcols.size) throw new ParseError('Line plan has no weekly date headers from column F.');
@@ -251,7 +279,15 @@ async function parseLineplan(path, shiftWeeks = 0) {
       format: 'Line plan (WEEKLYPLAN)', rows, styles, w0: mons[0],
       detail: {
         plan_rows: rows.length, styles: styles.length, first_week: mons[0], last_week: mons[mons.length - 1],
-        n_weeks: wcols.size,
+        n_weeks: wcols.size, sheet: book.sheets[si].name,
+        headers_used: {
+          group: rawHeaders[0],
+          row_name: rawHeaders[1],
+          order_description: rawHeaders[2],
+          customer: rawHeaders[3],
+          production_start: rawHeaders[4],
+          week_columns: weekHeaders,
+        },
       },
     };
   });
@@ -307,7 +343,21 @@ async function parseSelection(path) {
       }, { fromRow: headRow + 1 });
       if (!rows.length) throw new ParseError(`Sheet '${title}': no data rows under the headers.`);
       const keys = new Set(rows.map((r) => `${r.unit}\u0001${r.style}`)).size;
-      return { format: 'Selection Qty / PCD', rows, detail: { sheet: title, header_row: headRow, rows: rows.length, keys } };
+      const actualHeaders = heads[headRow - 1];
+      return {
+        format: 'Selection Qty / PCD',
+        rows,
+        detail: {
+          sheet: title, header_row: headRow, rows: rows.length, keys,
+          headers_used: {
+            unit: headerText(actualHeaders[ui]),
+            style: headerText(actualHeaders[sti]),
+            qty: headerText(actualHeaders[qi]),
+            pcd: headerText(actualHeaders[pi]),
+            ...(siStock !== null ? { stock: headerText(actualHeaders[siStock]) } : {}),
+          },
+        },
+      };
     }
     throw new ParseError(missingNote
       || 'Not a Selection Qty / PCD file (needs the headers UNIT, FG IMAN CODE, FINAL SELECTION QTY, PCD).');

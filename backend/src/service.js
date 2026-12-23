@@ -161,16 +161,34 @@ async function ingest(db, path, filename, hint = 'auto', fcWeek = null) {
   const errors = [];
   for (const kind of order) {
     try {
-      if (kind === 'po') return await storePo(db, await parsers.parsePo(path), filename);
-      if (kind === 'oe') return await storePo(db, await parsers.parseOe(path), filename, 'oe');
+      if (kind === 'po') {
+        const parsed = await parsers.parsePo(path);
+        parsed.detail.original_filename = filename;
+        return await storePo(db, parsed, filename);
+      }
+      if (kind === 'oe') {
+        const parsed = await parsers.parseOe(path);
+        parsed.detail.original_filename = filename;
+        return await storePo(db, parsed, filename, 'oe');
+      }
       if (kind === 'forecast') {
         if (!fcWeek) {
           throw new ParseError("Please type the Forecast tab number (for example 45) in the box 'Forecast tab to use' and upload the Forecast file again.");
         }
-        return await storeForecast(db, await parsers.parseForecast(path, { week: fcWeek }), filename);
+        const parsed = await parsers.parseForecast(path, { week: fcWeek });
+        parsed.detail.original_filename = filename;
+        return await storeForecast(db, parsed, filename);
       }
-      if (kind === 'selection') return await storeSelection(db, await parsers.parseSelection(path), filename);
-      if (kind === 'lineplan') return await storeLineplan(db, await parsers.parseLineplan(path), filename);
+      if (kind === 'selection') {
+        const parsed = await parsers.parseSelection(path);
+        parsed.detail.original_filename = filename;
+        return await storeSelection(db, parsed, filename);
+      }
+      if (kind === 'lineplan') {
+        const parsed = await parsers.parseLineplan(path);
+        parsed.detail.original_filename = filename;
+        return await storeLineplan(db, parsed, filename);
+      }
     } catch (e) {
       if (e instanceof ParseError) errors.push(`${kind}: ${e.message}`);
       else throw e;
