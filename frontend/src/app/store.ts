@@ -46,12 +46,26 @@ export class Store {
     this.entries.update((list) => list.map((e) => (e.id === id ? { ...e, ...p } : e)));
   }
 
+  private isForecastFile(name: string) {
+    return name.toLowerCase().includes('forecast');
+  }
+
   private async processUploads(files: File[], entries: UploadEntry[]) {
     for (let i = 0; i < entries.length; i++) {
       const f = files[i];
       const entry = entries[i];
+      const forecast = this.isForecastFile(f.name);
+      const fcWeek = entry.fcWeek.trim();
+      if (forecast && !fcWeek) {
+        alert('FC Week Required\n\nPlease enter the FC tab week and upload the FC file.');
+        this.patch(entry.id, { pending: false, error: 'FC Week Required' });
+        continue;
+      }
+      if (forecast) {
+        alert(`Reading FC File\n\nYour FC file is being read for Week ${fcWeek}. Please wait...`);
+      }
       try {
-        const j = await this.api.upload(f, entry.fcWeek);
+        const j = await this.api.upload(f, fcWeek);
         const r = j.results[0];
         if (r.error) {
           this.patch(entry.id, { pending: false, error: r.error });

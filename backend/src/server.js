@@ -76,10 +76,18 @@ app.get('/api/status', async (req, res) => {
     const m = await Model.create(c);
     const cov = m.coverage();
     const warn = [];
+    const known = new Set(m.blocks.map((b) => b.style));
+    const multipleUnits = [];
+    for (const style of [...known].sort(cmpStr)) {
+      const units = new Set();
+      for (const unit of Object.keys(m.po_u[style] || {})) if (unit) units.add(unit);
+      const selection = m.sel.get(style);
+      if (selection) for (const unit of selection.units) if (unit) units.add(unit);
+      if (units.size > 1) multipleUnits.push({ style, units: [...units].sort(cmpStr) });
+    }
     if (!m.blocks.length) warn.push('No Line plan (WEEKLYPLAN) uploaded yet. It decides which styles are used - upload it first.');
     if (!Object.keys(m.fc).length) warn.push('No Forecast file uploaded yet.');
     if (!Object.keys(m.po).length) warn.push('No MC / PO file uploaded yet.');
-    const known = new Set(m.blocks.map((b) => b.style));
     const fcu = ups.find((u) => u.kind === 'forecast');
     if (fcu && m.blocks.length && (fcu.detail.first_monday || '') > m.w0) {
       warn.push(`Forecast tab ${fcu.detail.fc_week} starts on ${fcu.detail.first_monday}, after the first Line plan week `
@@ -184,7 +192,7 @@ app.get('/api/status', async (req, res) => {
     }
     res.json({
       uploads: ups, settings: m.s, first_week: m.w0, last_week: m.last, fc_week: m.fc_week, pre_mode: m.pre_mode,
-      n_weeks: m.n, coverage: cov, warnings: warn, ignored: ign,
+      n_weeks: m.n, coverage: cov, warnings: warn, ignored: ign, multiple_units: multipleUnits,
     });
   });
 });

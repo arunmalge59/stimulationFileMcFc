@@ -40,6 +40,7 @@ export interface Status {
   coverage: Coverage[];
   warnings: string[];
   ignored: { forecast: IgnoredFile | null; mc: IgnoredFile[] };
+  multiple_units: { style: string; units: string[] }[];
 }
 
 export interface UploadResult {

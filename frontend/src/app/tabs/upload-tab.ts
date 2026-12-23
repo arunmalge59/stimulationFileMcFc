@@ -49,6 +49,21 @@ import { UploadEntry } from '../models';
       </div>
       <div class="card upload-messages">
         <h2>Messages</h2>
+        @if (store.status()?.multiple_units?.length) {
+          <div class="warnbox">
+            <b>Multiple Units Found</b>
+            <p>The following styles are available in multiple units. Please check these styles and handle them manually while reviewing the Stimulation File.</p>
+            <table>
+              <thead><tr><th>Style</th><th>Units</th></tr></thead>
+              <tbody>
+                @for (m of store.status()?.multiple_units ?? []; track m.style) {
+                  <tr><td>{{ m.style }}</td><td>{{ units(m.units) }}</td></tr>
+                }
+              </tbody>
+            </table>
+            <p><b>Total Multiple-Unit Styles: {{ store.status()?.multiple_units?.length }}</b></p>
+          </div>
+        }
         @for (w of store.status()?.warnings ?? []; track $index) { <div class="warnbox">{{ w }}</div> }
       </div>
       <div class="card upload-steps">
@@ -79,6 +94,10 @@ export class UploadTab {
   pick(file: HTMLInputElement, fc: HTMLInputElement) {
     this.store.send(Array.from(file.files ?? []), fc.value);
     file.value = '';
+  }
+
+  units(values: string[]): string {
+    return values.map((u) => `Unit ${u}`).join(', ');
   }
 
   details(e: UploadEntry): string {
