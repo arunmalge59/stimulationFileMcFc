@@ -1,0 +1,141 @@
+<div class="upload-layout">
+  <div class="card upload-entry">
+    <div class="section-heading">
+      <span class="section-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v5h14v-5"/></svg>
+      </span>
+      <div>
+        <h2>Upload files</h2>
+        <p class="hint">Upload the <b>Line plan (WEEKLYPLAN)</b>, the <b>Forecast</b> file and the <b>4–5 MC files</b> (and OE / Extraction files if you have them).
+          Also upload the <b>Selection Qty / PCD</b> file (headers UNIT, FG IMAN CODE, FINAL SELECTION QTY, PCD). The system finds out what each file is. Nothing is saved: if you refresh this page, everything is cleared (only the Merchants table is kept).</p>
+      </div>
+    </div>
+    <div class="drop" [class.over]="over()" (click)="onClick($event, file)" (dragover)="onOver($event)" (dragleave)="over.set(false)" (drop)="onDrop($event, fc)">
+      <span class="drop-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v5h14v-5"/></svg>
+      </span>
+      <b>Add another file</b><span>Drop .xlsx files here or click to choose</span>
+      <input #file type="file" multiple accept=".xlsx,.xlsm" hidden (change)="pick(file, fc)">
+    </div>
+    <div class="row">
+      <label>Forecast tab to use
+        <input #fc type="number" min="1" max="53" placeholder="e.g. 45" style="width:110px">
+      </label>
+      <span class="hint"><b>Required for the Forecast file.</b> Type the week number (e.g. 45) to use tab <b>Week 45</b>. Later tabs are not used.</span>
+    </div>
+  </div>
+
+  <div class="card upload-current">
+    <div class="section-heading compact">
+      <span class="section-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7zM14 3v5h5M10 13h5M10 17h5"/></svg>
+      </span>
+      <h2>Currently uploaded files</h2>
+    </div>
+    @if (!store.entries().length) {
+      <div class="empty-state">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7zM14 3v5h5M10 13h5M10 17h5"/></svg>
+        <b>No files uploaded yet</b>
+        <span>Add a Line Plan, Forecast, MC or Selection file to begin.</span>
+      </div>
+    } @else {
+      <div class="table-box upload-table-wrap">
+        <table>
+          <thead><tr><th>File</th><th>Status</th><th>Details</th><th></th></tr></thead>
+          <tbody>
+            @for (e of store.entries(); track e.id) {
+              <tr>
+                <td>{{ e.name }}</td>
+                <td class="upload-state" [class.reading]="e.pending" [class.error]="!e.pending && e.error" [class.success]="!e.pending && !e.error">
+                  {{ e.pending ? 'Reading...' : e.error ? 'Error' : 'OK' }}
+                </td>
+                <td>
+                  @if (e.error) { <span class="upload-error">{{ e.error }}</span> } @else { {{ details(e) }} }
+                </td>
+                <td><button type="button" class="btn ghost" (click)="store.removeUpload(e)">Remove</button></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+
+  <div class="card upload-messages">
+    <div class="section-heading compact">
+      <span class="section-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M4 5h16v11H8l-4 4zM8 9h8M8 12h5"/></svg>
+      </span>
+      <h2>File Processing Details</h2>
+    </div>
+    @if (!store.status()?.uploads?.length) {
+      <div class="empty-state">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4zM8 9h8M8 12h5"/></svg>
+        <b>No file details yet</b>
+        <span>Upload files to see how their detected worksheets and headers are used.</span>
+      </div>
+    } @else {
+      @for (u of store.status()?.uploads ?? []; track u.id) {
+        <div class="res file-detail">
+          <h3>{{ fileType(u) }} File</h3>
+          <p><b>File Name:</b> {{ originalName(u) }}</p>
+          <p><b>Detected Type:</b> {{ fileType(u) }}</p>
+          <p><b>Worksheet:</b> {{ u.detail.sheet || 'Not available' }}</p>
+          <h4>Headers Used</h4>
+          <div class="table-box">
+            <table>
+              <thead><tr><th>Excel Header</th><th>Business Purpose</th></tr></thead>
+              <tbody>
+                @for (h of headerRows(u); track h.header) {
+                  <tr><td>{{ h.header }}</td><td>{{ h.purpose }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (u.kind === 'plan') {
+            <div class="period-block">
+              <b>Weekly Planning Period</b>
+              <p>{{ periodRange(u) }}</p>
+              <p class="hint">{{ weeklyCount(u) }} weekly columns · First week to last week</p>
+            </div>
+          }
+          @if (u.kind === 'forecast') {
+            <div class="period-block">
+              <b>Available Forecast Period</b>
+              <p>{{ forecastRange(u) }}</p>
+              <p class="hint">First available week to last available week</p>
+              <p><b>Selected FC Week:</b> {{ selectedFcWeek(u) }}</p>
+            </div>
+          }
+          <p><b>How This File Is Used:</b> {{ filePurpose(u) }}</p>
+        </div>
+      }
+      @if (hasPo() || hasForecast()) {
+        <div class="allocation-block">
+          <h3>Allocation Methods</h3>
+          @if (hasPo()) {
+            <p><b>PO:</b> Before Line Plan – Month-wise; During Line Plan – Week-wise; After Line Plan – Month-wise.</p>
+          }
+          @if (hasForecast()) {
+            <p><b>FC:</b> Always week-wise, including after Line Plan.</p>
+          }
+        </div>
+      }
+    }
+  </div>
+
+  <div class="card upload-steps">
+    <div class="section-heading compact">
+      <span class="section-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M5 12l4 4L19 6"/></svg>
+      </span>
+      <h2>Every week</h2>
+    </div>
+    <ol class="steps">
+      <li>Upload the <b>Line plan (WEEKLYPLAN)</b>. <b>Only the styles found in it are used.</b> Styles that are only in the Forecast or MC files are ignored (see <i>Loaded files</i> for the list).</li>
+      <li>Upload the <b>Forecast file</b> (type the tab number above, e.g. 45) and the <b>MC files</b>. A newer file of the same brand group replaces the older one.</li>
+      <li>Upload the <b>Selection Qty / PCD</b> file. It aggregates Selection Qty and Stock style-wise across units, using the existing PCD distinct-date rule. Check the file details above and the numbers in <b>Styles</b>. Keep the <b>Merchants</b> table up to date.</li>
+      <li>Open <b>Download</b>. PO received and FC are filled, plus Selection Qty, PCD and Sel GAP (Cumulative row). The weekly columns follow the dates of the Line plan. Everything else stays empty for the team.</li>
+    </ol>
+  </div>
+</div>

@@ -1,0 +1,47 @@
+<div class="card">
+  <div class="section-heading compact">
+    <span class="section-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>
+    </span>
+    <h2>Styles <span class="pill">{{ cov().length }}</span></h2>
+  </div>
+  <p class="hint">Click a style to see its weekly numbers. This is a preview of the PO received and FC rows that go into the download.</p>
+  <div class="split">
+    <div class="list">
+      <label class="sr-only" for="style-filter">Filter style or group</label>
+      <input id="style-filter" placeholder="filter style or group" (input)="filter.set($any($event.target).value)">
+      <div class="stylelist">
+        @for (c of shown(); track c.style) {
+          <div class="item" [class.on]="store.cur() === c.style" (click)="open(c.style)">
+            <span>{{ c.style }} <small>{{ c.group || '' }}</small></span>
+            <small [class.ok]="c.has_po" [class.warn]="!c.has_po">{{ c.has_po ? 'PO' : 'no PO' }} {{ c.has_fc ? '· FC' : '' }}</small>
+          </div>
+        }
+      </div>
+    </div>
+    <div class="detail">
+      @if (store.preview(); as d) {
+        <h3 class="style-title">{{ d.block.style_label || d.style }} <small class="hint">{{ d.block.group_name || '' }} · {{ d.block.merchant || '' }}</small></h3>
+        <div class="table-box scroll">
+          <table>
+            <thead><tr><th></th>@for (w of d.weeks; track w) { <th class="n">{{ w.slice(8) }}-{{ w.slice(5, 7) }}</th> }</tr></thead>
+            <tbody>
+              <tr><th>PO received</th>@for (v of d.po; track $index) { <td class="n" [class.neg]="v < 0">{{ f(v) }}</td> }</tr>
+              <tr><th>FC</th>@for (v of d.fc; track $index) { <td class="n" [class.neg]="v < 0">{{ f(v) }}</td> }</tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="hint">Selection Qty: <b>{{ d.selection == null ? '-' : f(d.selection) }}</b> · PCD: <b>{{ d.block.pcd || '-' }}</b> ·
+          Sel GAP: <b [class.neg]="d.sel_gap < 0">{{ f(d.sel_gap) }}</b> (all PO + all FC − Selection Qty)</p>
+        <p class="hint">Month columns (PO before the first week): {{ months() }} · unit {{ d.unit || '?' }}</p>
+        <p class="hint">PO after the last week: {{ after() }}</p>
+      } @else {
+        <div class="empty-state">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>
+          <b>Select a style</b>
+          <span>Choose a style from the list to see its PO and FC weekly values.</span>
+        </div>
+      }
+    </div>
+  </div>
+</div>

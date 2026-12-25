@@ -5,30 +5,7 @@ import { Store } from '../store';
 
 @Component({
   selector: 'app-merchants-tab',
-  template: `
-    <div class="card">
-      <h2>Merchant master data <span class="pill">{{ rows().length }}</span></h2>
-      <p class="hint">Style number → merchant name. This is the only data that is saved. The Download uses this table for the Merchant column.
-        Add a new style here, edit a name, or delete a row.</p>
-      <form class="row" (submit)="add($event, f)" #f>
-        <input name="style" placeholder="Style e.g. 306447" required>
-        <input name="merchant" placeholder="Merchant e.g. Adith/Vinesh" required style="flex:1">
-        <button class="btn">Add / Update</button>
-      </form>
-      <input placeholder="filter" (input)="filter.set($any($event.target).value)">
-      <table>
-        <tr><th>Style</th><th>Merchant</th><th>In line plan</th><th></th></tr>
-        @for (r of shown(); track r.style) {
-          <tr>
-            <td>{{ r.style }}</td>
-            <td><input [value]="r.merchant" (change)="save(r.style, $any($event.target).value)"></td>
-            <td>{{ used().has(r.style) ? 'yes' : '' }}</td>
-            <td><button class="btn ghost" (click)="del(r.style)">Delete</button></td>
-          </tr>
-        }
-      </table>
-    </div>
-  `,
+  templateUrl: './merchants-tab.html',
 })
 export class MerchantsTab {
   private api = inject(ApiService);

@@ -1,16 +1,21 @@
-<header>
-  <div>
-    <h1>Stimulation File Builder</h1>
-    <p class="sub">{{ sub() }}</p>
+<header class="app-header">
+  <div class="header-inner">
+    <div class="brand">
+      <span class="brand-logo-slot" aria-label="Shahi logo"></span>
+      <div>
+        <h1>Stimulation File Builder</h1>
+        <p class="sub">{{ sub() }}</p>
+      </div>
+    </div>
+    <nav aria-label="Stimulation File Builder sections">
+      @for (t of tabs; track t.id) {
+        <button type="button" [class.on]="tab() === t.id" [attr.aria-selected]="tab() === t.id" (click)="tab.set(t.id)">{{ t.label }}</button>
+      }
+    </nav>
   </div>
-  <nav>
-    @for (t of tabs; track t.id) {
-      <button [class.on]="tab() === t.id" (click)="tab.set(t.id)">{{ t.label }}</button>
-    }
-  </nav>
 </header>
 
-<main>
+<main class="app-main">
   <section class="tab" [class.on]="tab() === 'upload'"><app-upload-tab /></section>
   <section class="tab" [class.on]="tab() === 'files'"><app-files-tab /></section>
   <section class="tab" [class.on]="tab() === 'styles'"><app-styles-tab /></section>

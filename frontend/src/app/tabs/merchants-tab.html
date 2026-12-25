@@ -1,0 +1,40 @@
+<div class="card">
+  <div class="section-heading compact">
+    <span class="section-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8M22 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>
+    </span>
+    <h2>Merchant master data <span class="pill">{{ rows().length }}</span></h2>
+  </div>
+  <p class="hint">Style number → merchant name. This is the only data that is saved. The Download uses this table for the Merchant column.
+    Add a new style here, edit a name, or delete a row.</p>
+  <form class="row merchant-form" (submit)="add($event, f)" #f>
+    <input name="style" placeholder="Style e.g. 306447" required>
+    <input name="merchant" placeholder="Merchant e.g. Adith/Vinesh" required style="flex:1">
+    <button type="submit" class="btn">Add / Update</button>
+  </form>
+  <label class="sr-only" for="merchant-filter">Filter merchant rows</label>
+  <input id="merchant-filter" placeholder="filter" (input)="filter.set($any($event.target).value)">
+  @if (shown().length) {
+    <div class="table-box">
+      <table>
+        <thead><tr><th>Style</th><th>Merchant</th><th>In line plan</th><th></th></tr></thead>
+        <tbody>
+          @for (r of shown(); track r.style) {
+            <tr>
+              <td>{{ r.style }}</td>
+              <td><input [value]="r.merchant" (change)="save(r.style, $any($event.target).value)"></td>
+              <td>{{ used().has(r.style) ? 'yes' : '' }}</td>
+              <td><button type="button" class="btn ghost" (click)="del(r.style)">Delete</button></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <div class="empty-state">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8M22 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/></svg>
+      <b>No merchant rows found</b>
+      <span>Add a style and merchant, or adjust the filter.</span>
+    </div>
+  }
+</div>
